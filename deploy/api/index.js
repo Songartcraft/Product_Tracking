@@ -3,8 +3,13 @@
 // vercel.json rewrites /api/(.*) -> /api?path=$1
 const bcrypt = require('bcryptjs');
 const {
-  rpc, rpc2, rpc3, rpc4, sha256hex, setSession, clearSession, readSession, fail,
+  rpc, rpc2, rpc3, rpc4, rpc5, sha256hex, setSession, clearSession, readSession, fail,
 } = require('./_lib.js');
+const {
+  DEFAULT_COMMISSION_SETTINGS,
+  normalizeClaimContext,
+  validateCommissionSettings,
+} = require('./_claims.js');
 const R2 = require('./_r2.js');
 
 const seg = (p) => String(p || '').split('?')[0].split('/').filter(Boolean);
@@ -40,6 +45,9 @@ function requireAdmin(req, res) {
   const s = readSession(req);
   if (!s || s.t !== 'admin') { fail(res, 401, 'Admin only'); return null; }
   return s;
+}
+function isDuplicate(error) {
+  return error && (error.code === '23505' || /duplicate|unique/i.test(error.message || ''));
 }
 async function findProduct(id) {
   const all = await rpc3('list_products');
@@ -126,6 +134,19 @@ module.exports = async (req, res) => {
       try { products = (await rpc3('list_products')) || []; } catch (e) {}
       const out = { session, makers, purchases, categories, shop_name: shopName, logo_url: logoUrl, product_categories: productCategories, products, roles, r2: R2.isEnabled() };
       try { out.delete_requests = await rpc2('list_delete_requests'); } catch (e) { out.delete_requests = []; }
+      try {
+        const claimAction = session.t === 'admin' ? 'list_pending_claim_requests' : 'list_employee_claim_requests';
+        const claimPayload = session.t === 'admin' ? {} : { requested_by: session.id };
+        const [claimSettings, claimRequests] = await Promise.all([
+          rpc5('get_claim_settings'),
+          rpc5(claimAction, claimPayload),
+        ]);
+        out.claim_settings = claimSettings || DEFAULT_COMMISSION_SETTINGS;
+        out.claim_requests = claimRequests || [];
+      } catch (e) {
+        out.claim_settings = DEFAULT_COMMISSION_SETTINGS;
+        out.claim_requests = [];
+      }
       if (session.t === 'admin') {
         out.employees = await rpc('list_employees');
         try { out.admins = await rpc2('list_admins'); } catch (e) { out.admins = []; }
@@ -138,7 +159,7 @@ module.exports = async (req, res) => {
       const s = requireSession(req, res); if (!s) return;
 
       if (!b && m === 'POST') {
-        if (s.t !== 'staff') return fail(res, 403, 'Only staff can log purchases');
+        if (s.t !== 'staff') return fail(res, 403, 'Only staff can log sales');
         const x = body(req);
         if (!x.category) return fail(res, 400, 'Please choose a category before saving.');
         if (!(Number(x.price) > 0)) return fail(res, 400, 'Enter a price greater than zero.');
@@ -159,6 +180,24 @@ module.exports = async (req, res) => {
       if (b && c === 'delete-request' && m === 'POST') {
         await rpc2('create_delete_request', { purchase_id: b, requested_by: s.t === 'staff' ? s.id : '' });
         return res.status(200).json({ ok: true });
+      }
+      if (b && c === 'claim-request' && m === 'POST') {
+        if (s.t !== 'staff') return fail(res, 403, 'Only staff can claim sales.');
+        let context;
+        try { context = normalizeClaimContext(body(req).context); }
+        catch (e) { return fail(res, 400, e.message); }
+        try {
+          const claimRequest = await rpc5('create_claim_request', {
+            purchase_id: b,
+            requested_by: s.id,
+            context,
+          });
+          return res.status(200).json({ claim_request: claimRequest });
+        } catch (e) {
+          if (isDuplicate(e)) return fail(res, 409, 'An active claim request already exists for this sale.');
+          if (e && e.code === 'P0002') return fail(res, 404, e.message || 'Sale not found.');
+          throw e;
+        }
       }
       if (b && m === 'GET') return res.status(200).json({ purchase: await rpc('get_purchase', { id: b }) });
 
@@ -265,6 +304,34 @@ module.exports = async (req, res) => {
     if (a === 'admin') {
       const s = requireAdmin(req, res); if (!s) return;
       const x = body(req);
+
+      if (b === 'claim-requests' && c && d === 'approve' && m === 'POST') {
+        try {
+          const claimRequest = await rpc5('approve_claim_request', { id: c, reviewed_by: s.id });
+          return res.status(200).json({ claim_request: claimRequest });
+        } catch (e) {
+          if (e && e.code === '22023') return fail(res, 409, e.message || 'Claim request is no longer pending.');
+          throw e;
+        }
+      }
+
+      if (b === 'claim-requests' && c && m === 'DELETE') {
+        try {
+          const claimRequest = await rpc5('reject_claim_request', { id: c, reviewed_by: s.id });
+          return res.status(200).json({ claim_request: claimRequest });
+        } catch (e) {
+          if (e && e.code === '22023') return fail(res, 409, e.message || 'Claim request is no longer pending.');
+          throw e;
+        }
+      }
+
+      if (b === 'claim-settings' && m === 'PATCH') {
+        let settings;
+        try { settings = validateCommissionSettings(x); }
+        catch (e) { return fail(res, 400, e.message); }
+        const claimSettings = await rpc5('set_claim_settings', settings);
+        return res.status(200).json({ claim_settings: claimSettings });
+      }
 
       /* one-off migration: base64 photos in Postgres -> R2 object storage.
          Runs in small batches so it stays inside the serverless time limit.
@@ -391,7 +458,7 @@ module.exports = async (req, res) => {
         if (c && m === 'DELETE') {
           try { await rpc('delete_employee', { id: c }); return res.status(200).json({ ok: true }); }
           catch (e) {
-            if (e.code === '23503' || /foreign key/i.test(e.message)) return fail(res, 409, 'They have logged purchases, so they were kept. Set them Inactive instead.');
+            if (e.code === '23503' || /foreign key/i.test(e.message)) return fail(res, 409, 'They have logged sales, so they were kept. Set them Inactive instead.');
             throw e;
           }
         }

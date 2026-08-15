@@ -1,0 +1,227 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+
+process.env.SUPABASE_URL = 'https://supabase.test';
+process.env.SUPABASE_ANON_KEY = 'anon-test-key';
+process.env.APP_RPC_SECRET = 'rpc-test-secret';
+
+const { setSession } = require('../api/_lib.js');
+const handler = require('../api/index.js');
+
+let requests;
+let rpcResults;
+let rpcFailures;
+
+function jsonResponse(value, status = 200) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+function installFetch() {
+  global.fetch = async (url, options = {}) => {
+    const payload = JSON.parse(options.body || '{}');
+    requests.push({ url: String(url), payload });
+    const failure = rpcFailures[payload.p_action];
+    if (failure) return jsonResponse(failure.body, failure.status);
+    return jsonResponse(rpcResults[payload.p_action] ?? null);
+  };
+}
+
+function sessionCookie(session) {
+  let value = '';
+  setSession({ setHeader(name, headerValue) { if (name === 'Set-Cookie') value = headerValue; } }, session);
+  return value.split(';')[0];
+}
+
+async function callApi(cookie, method, path, requestBody) {
+  const req = {
+    method,
+    query: { path },
+    headers: cookie ? { cookie } : {},
+    body: requestBody,
+  };
+  const res = {
+    statusCode: 200,
+    payload: undefined,
+    status(code) { this.statusCode = code; return this; },
+    json(value) { this.payload = value; return this; },
+    setHeader() {},
+  };
+  await handler(req, res);
+  return res;
+}
+
+function lastRpc(action) {
+  return requests.filter((request) => request.payload.p_action === action).at(-1);
+}
+
+const staffCookie = sessionCookie({ t: 'staff', id: '11111111-1111-4111-8111-111111111111', name: 'Alex Staff', role: 'Employee' });
+const adminCookie = sessionCookie({ t: 'admin', id: '22222222-2222-4222-8222-222222222222', email: 'admin@example.com' });
+
+test.beforeEach(() => {
+  requests = [];
+  rpcFailures = {};
+  rpcResults = {
+    create_claim_request: { id: 'claim-1', purchase_id: 'sale-1', status: 'pending' },
+    approve_claim_request: { id: 'claim-1', status: 'approved' },
+    reject_claim_request: { id: 'claim-1', status: 'rejected' },
+    set_claim_settings: { working_hours: 25, workshop_materials: 45, own_materials: 75 },
+    get_claim_settings: { working_hours: 25, workshop_materials: 45, own_materials: 75 },
+    list_employee_claim_requests: [{ id: 'claim-1', purchase_id: 'sale-1', status: 'pending' }],
+    list_pending_claim_requests: [{ id: 'claim-1', purchase_id: 'sale-1', status: 'pending' }],
+    list_categories: [],
+    get_branding: { shop_name: 'Song Art & Craft', logo_url: '' },
+    list_product_categories: [],
+    list_roles: [],
+    list_makers: [],
+    list_purchases: [],
+    list_products: [],
+    list_delete_requests: [],
+    list_employees: [],
+    list_admins: [],
+  };
+  installFetch();
+});
+
+test('claim creation requires a signed-in staff member', async () => {
+  const unsigned = await callApi('', 'POST', 'purchases/sale-1/claim-request', { context: 'working_hours' });
+  assert.equal(unsigned.statusCode, 401);
+  assert.deepEqual(unsigned.payload, { error: 'Not signed in' });
+
+  const admin = await callApi(adminCookie, 'POST', 'purchases/sale-1/claim-request', { context: 'working_hours' });
+  assert.equal(admin.statusCode, 403);
+  assert.deepEqual(admin.payload, { error: 'Only staff can claim sales.' });
+  assert.equal(lastRpc('create_claim_request'), undefined);
+});
+
+test('legacy purchase routes use Sales wording in user-facing errors', async () => {
+  const create = await callApi(adminCookie, 'POST', 'purchases', { category: 'Glass', price: 10 });
+  assert.equal(create.statusCode, 403);
+  assert.deepEqual(create.payload, { error: 'Only staff can log sales' });
+
+  rpcFailures.delete_employee = {
+    status: 400,
+    body: { code: '23503', message: 'foreign key violation' },
+  };
+  const remove = await callApi(adminCookie, 'DELETE', 'admin/employees/staff-1', undefined);
+  assert.equal(remove.statusCode, 409);
+  assert.deepEqual(remove.payload, { error: 'They have logged sales, so they were kept. Set them Inactive instead.' });
+});
+
+test('claim creation requires one supported context', async () => {
+  const response = await callApi(staffCookie, 'POST', 'purchases/sale-1/claim-request', { context: 'weekend' });
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(response.payload, { error: 'Choose one claim option.' });
+  assert.equal(lastRpc('create_claim_request'), undefined);
+});
+
+test('claim creation takes the requester from the signed session', async () => {
+  const response = await callApi(staffCookie, 'POST', 'purchases/sale-1/claim-request', {
+    context: 'working_hours',
+    requested_by: 'attacker-controlled-id',
+  });
+  assert.equal(response.statusCode, 200);
+  assert.deepEqual(response.payload, { claim_request: rpcResults.create_claim_request });
+  assert.deepEqual(lastRpc('create_claim_request').payload.p_payload, {
+    purchase_id: 'sale-1',
+    requested_by: '11111111-1111-4111-8111-111111111111',
+    context: 'working_hours',
+  });
+});
+
+test('duplicate active claims return conflict instead of a server error', async () => {
+  rpcFailures.create_claim_request = {
+    status: 400,
+    body: { code: '23505', message: 'duplicate key value violates unique constraint' },
+  };
+  const response = await callApi(staffCookie, 'POST', 'purchases/sale-1/claim-request', { context: 'own_materials' });
+  assert.equal(response.statusCode, 409);
+  assert.deepEqual(response.payload, { error: 'An active claim request already exists for this sale.' });
+});
+
+test('claiming a missing sale returns not found', async () => {
+  rpcFailures.create_claim_request = {
+    status: 400,
+    body: { code: 'P0002', message: 'Sale not found.' },
+  };
+  const response = await callApi(staffCookie, 'POST', 'purchases/missing/claim-request', { context: 'working_hours' });
+  assert.equal(response.statusCode, 404);
+  assert.deepEqual(response.payload, { error: 'Sale not found.' });
+});
+
+test('only admins can approve and reject claim requests', async () => {
+  const denied = await callApi(staffCookie, 'POST', 'admin/claim-requests/claim-1/approve', {});
+  assert.equal(denied.statusCode, 401);
+  assert.equal(lastRpc('approve_claim_request'), undefined);
+
+  const approved = await callApi(adminCookie, 'POST', 'admin/claim-requests/claim-1/approve', {});
+  assert.equal(approved.statusCode, 200);
+  assert.deepEqual(lastRpc('approve_claim_request').payload.p_payload, {
+    id: 'claim-1',
+    reviewed_by: '22222222-2222-4222-8222-222222222222',
+  });
+
+  const rejected = await callApi(adminCookie, 'DELETE', 'admin/claim-requests/claim-1', undefined);
+  assert.equal(rejected.statusCode, 200);
+  assert.deepEqual(lastRpc('reject_claim_request').payload.p_payload, {
+    id: 'claim-1',
+    reviewed_by: '22222222-2222-4222-8222-222222222222',
+  });
+});
+
+test('a claim request cannot be approved or rejected twice', async () => {
+  rpcFailures.approve_claim_request = {
+    status: 400,
+    body: { code: '22023', message: 'Claim request is no longer pending.' },
+  };
+  const approved = await callApi(adminCookie, 'POST', 'admin/claim-requests/claim-1/approve', {});
+  assert.equal(approved.statusCode, 409);
+  assert.deepEqual(approved.payload, { error: 'Claim request is no longer pending.' });
+
+  rpcFailures.reject_claim_request = rpcFailures.approve_claim_request;
+  const rejected = await callApi(adminCookie, 'DELETE', 'admin/claim-requests/claim-1', undefined);
+  assert.equal(rejected.statusCode, 409);
+  assert.deepEqual(rejected.payload, { error: 'Claim request is no longer pending.' });
+});
+
+test('commission settings are admin-only and validate the full range', async () => {
+  const denied = await callApi(staffCookie, 'PATCH', 'admin/claim-settings', {
+    working_hours: 25, workshop_materials: 45, own_materials: 75,
+  });
+  assert.equal(denied.statusCode, 401);
+
+  const invalid = await callApi(adminCookie, 'PATCH', 'admin/claim-settings', {
+    working_hours: -1, workshop_materials: 45, own_materials: 75,
+  });
+  assert.equal(invalid.statusCode, 400);
+  assert.match(invalid.payload.error, /between 0 and 100/);
+  assert.equal(lastRpc('set_claim_settings'), undefined);
+
+  const saved = await callApi(adminCookie, 'PATCH', 'admin/claim-settings', {
+    working_hours: '25', workshop_materials: 45, own_materials: 75,
+  });
+  assert.equal(saved.statusCode, 200);
+  assert.deepEqual(saved.payload, { claim_settings: rpcResults.set_claim_settings });
+  assert.deepEqual(lastRpc('set_claim_settings').payload.p_payload, {
+    working_hours: 25, workshop_materials: 45, own_materials: 75,
+  });
+});
+
+test('bootstrap scopes claims to staff and returns pending claims to admins', async () => {
+  const staff = await callApi(staffCookie, 'GET', 'bootstrap', undefined);
+  assert.equal(staff.statusCode, 200);
+  assert.deepEqual(staff.payload.claim_requests, rpcResults.list_employee_claim_requests);
+  assert.deepEqual(staff.payload.claim_settings, rpcResults.get_claim_settings);
+  assert.deepEqual(lastRpc('list_employee_claim_requests').payload.p_payload, {
+    requested_by: '11111111-1111-4111-8111-111111111111',
+  });
+
+  requests = [];
+  const admin = await callApi(adminCookie, 'GET', 'bootstrap', undefined);
+  assert.equal(admin.statusCode, 200);
+  assert.deepEqual(admin.payload.claim_requests, rpcResults.list_pending_claim_requests);
+  assert.deepEqual(admin.payload.claim_settings, rpcResults.get_claim_settings);
+  assert.deepEqual(lastRpc('list_pending_claim_requests').payload.p_payload, {});
+});

@@ -2,6 +2,9 @@
   "name": "song-art-craft-product-tracking",
   "version": "3.0.0",
   "private": true,
+  "scripts": {
+    "test": "node --test"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3"
   }

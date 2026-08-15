@@ -194,6 +194,7 @@ button,input,select,textarea{font-family:inherit}
 .confirm .c{flex:1;padding:13px;border-radius:12px;border:1.5px solid #e9e3da;background:#fff;color:#6b625a;font-size:14px;font-weight:700;cursor:pointer}
 .confirm .d{flex:1;padding:13px;border-radius:12px;border:none;background:#c0392b;color:#fff;font-size:14px;font-weight:700;cursor:pointer}
 .reqnote{margin-top:14px;text-align:center;font-size:13px;color:#9a9088;background:#fff;border:1.5px solid #e9e3da;border-radius:14px;padding:14px;font-weight:600}
+.reqnote.approved{color:#3f7d4f;background:#e4f1e6;border-color:#cfe3d3}
 .hist{margin-top:26px}
 .hist .ht{margin:0 0 12px;font-size:13px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#a89e92}
 .hist .line{position:relative;border-left:2px solid #e4ddd3;margin-left:5px;padding-left:18px;display:flex;flex-direction:column;gap:14px}
@@ -213,18 +214,31 @@ button,input,select,textarea{font-family:inherit}
 .drawer .d1{margin:0;font-family:'Instrument Serif',serif;font-size:26px;line-height:1}
 .drawer .d2{margin:5px 0 0;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:#a89e92;font-weight:700}
 .drawer .dx{width:38px;height:38px;border:none;background:#fff;border-radius:10px;display:flex;align-items:center;justify-content:center;cursor:pointer}
+.claim-wrap{position:absolute;inset:0;z-index:70;animation:fade .18s ease}
+.claim-modal{position:absolute;left:16px;right:16px;bottom:16px;background:#f7f4ef;border-radius:22px;padding:22px;box-shadow:0 24px 60px rgba(30,22,16,.32);animation:tst .2s ease}
+.claim-modal h2{margin:0 0 5px;font-size:20px;font-weight:800}
+.claim-modal .sub{margin:0 0 17px;color:#9a9088;font-size:13.5px;line-height:1.4}
+.claim-options{border:0;padding:0;margin:0;display:flex;flex-direction:column;gap:9px}
+.claim-option{display:flex;align-items:flex-start;gap:11px;padding:13px 14px;border:1.5px solid #e4ddd3;border-radius:14px;background:#fff;cursor:pointer;font-size:13.5px;font-weight:700;line-height:1.35}
+.claim-option.on{border-color:#d24d84;background:#fbe4ef;color:#a83168}
+.claim-option input{margin:2px 0 0;accent-color:#d24d84;flex-shrink:0}
+.claim-actions{display:flex;gap:10px;margin-top:18px}
+.claim-actions button{flex:1;padding:13px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer}
+.claim-actions .cancel{border:1.5px solid #e4ddd3;background:#fff;color:#6b625a}
+.claim-actions .submit-claim{border:none;background:#d24d84;color:#fff}
+.claim-actions .submit-claim:disabled{background:#e5ddd1;color:#a89e92;cursor:default}
 .d-item{display:flex;align-items:center;gap:14px;border:none;background:none;padding:14px 12px;border-radius:14px;cursor:pointer;text-align:left;color:#2b2622}
 .d-item span{font-size:16px;font-weight:600}
 .d-item.pink{color:#d24d84}.d-item.red{color:#c0392b}
 .d-note{margin:8px 0 0;font-size:12px;color:#b3aa9f}
 .toast{position:absolute;bottom:100px;left:50%;transform:translateX(-50%);background:#2b2622;color:#fff;padding:13px 22px;border-radius:999px;font-size:14px;font-weight:600;z-index:50;box-shadow:0 8px 24px rgba(30,22,16,.3);animation:tst .25s ease;display:flex;align-items:center;gap:9px;white-space:nowrap}
-.err-banner{position:absolute;left:14px;right:14px;bottom:100px;background:#fbeeeb;border:1.5px solid #e7c9bf;border-radius:16px;padding:14px 16px;z-index:55;box-shadow:0 8px 24px rgba(30,22,16,.18)}
+.err-banner{position:absolute;left:14px;right:14px;bottom:100px;background:#fbeeeb;border:1.5px solid #e7c9bf;border-radius:16px;padding:14px 16px;z-index:90;box-shadow:0 8px 24px rgba(30,22,16,.18)}
 .err-banner p{margin:0 0 10px;font-size:13.5px;color:#8f2d20;font-weight:600}
 .err-banner .btns{display:flex;gap:10px}
 .err-banner button{flex:1;padding:10px;border-radius:10px;font-size:13px;font-weight:700;cursor:pointer}
 .err-banner .try{border:none;background:#c0392b;color:#fff}
 .err-banner .dis{border:1.5px solid #e4ddd3;background:#fff;color:#6b625a}
-.overlay{position:absolute;inset:0;background:rgba(247,244,239,.82);z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.overlay{position:absolute;inset:0;background:rgba(247,244,239,.82);z-index:80;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
 .overlay .sp{width:34px;height:34px;border:3px solid #efe3dd;border-top-color:#d24d84;border-radius:50%;animation:spin .8s linear infinite}
 .overlay p{margin:0;font-size:14px;font-weight:700;color:#a83168}
 </style>
@@ -237,9 +251,14 @@ button,input,select,textarea{font-family:inherit}
 <input type='file' accept='image/*' capture='environment' id='prodCamIn' style='display:none'>
 <canvas id='canvas' style='display:none'></canvas>
 <script>
-let SHOP='Song Art & Craft',LOGO='',CATS=['Glass Flower','Glass Petals','Glass Artifact'],PCATS=[],REQD=new Set();
+let SHOP='Song Art & Craft',LOGO='',CATS=['Glass Flower','Glass Petals','Glass Artifact'],PCATS=[],REQD=new Set(),CLAIMS=new Map();
 const CUR='£';
 const MAXPHOTOS=8;
+const CLAIM_LABELS={
+  working_hours:'Made during working hours',
+  workshop_materials:'Made outside working hours, using workshop materials',
+  own_materials:'Made outside working hours, using own materials'
+};
 const S={booted:false,employee:null,screen:'gate',pin:'',codeError:'',shake:false,menuOpen:false,
 makers:[],records:[],products:[],draftPhotos:[],
 form:{category:'',makerId:'',price:'',qty:1,payment:'Cash',note:''},
@@ -247,6 +266,7 @@ editingId:null,detailId:null,backTo:'records',confirmDelete:false,photoIdx:0,
 filter:'All',makerFilter:'All',prodFilter:'All',prodBackTo:'myProducts',
 prodForm:null,prodEditingId:null,prodPhoto:null,
 productId:null,sellOpen:false,sellPrice:'',confirmProdDelete:false,
+claimOpen:false,claimContext:'',
 toast:'',busy:false,busyMsg:'Saving…',error:'',lastAction:null};
 let stream=null,toastTimer=null,checking=false;
 const $=s=>document.querySelector(s);
@@ -269,6 +289,7 @@ function cfg(d){
   if(d.product_categories)PCATS=d.product_categories;
   if(d.logo_url!==undefined)LOGO=d.logo_url||'';
   if(d.delete_requests)REQD=new Set(d.delete_requests.map(x=>x.purchase_id));
+  if(d.claim_requests)CLAIMS=new Map(d.claim_requests.map(x=>[x.purchase_id,x]));
 }
 function mapP(p){
   const list=Array.isArray(p.photos)&&p.photos.length?p.photos:(p.photo_url?[p.photo_url]:[]);
@@ -307,7 +328,7 @@ async function attempt(){
   checking=false;S.busy=false;render();
 }
 async function signOut(){try{await api('logout',{method:'POST'})}catch(e){}
-  stopCam();Object.assign(S,{employee:null,screen:'gate',pin:'',menuOpen:false,records:[],products:[],draftPhotos:[],editingId:null,detailId:null});render();}
+  stopCam();CLAIMS=new Map();Object.assign(S,{employee:null,screen:'gate',pin:'',menuOpen:false,records:[],products:[],draftPhotos:[],editingId:null,detailId:null,claimOpen:false,claimContext:''});render();}
 
 async function startCapture(){S.menuOpen=false;S.screen='capture';render();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
@@ -362,16 +383,24 @@ async function submitForm(){
     const body=JSON.stringify({category:S.form.category,maker_id:S.form.makerId,price:S.form.price,
       quantity:S.form.qty,payment:S.form.payment,note:S.form.note,photos:S.draftPhotos});
     if(editing){await api('purchases/'+editing,{method:'PATCH',body});await refresh();S.screen='detail';S.editingId=null;S.busy=false;notify('Changes saved');}
-    else{await api('purchases',{method:'POST',body});await refresh();S.draftPhotos=[];S.screen='records';S.busy=false;notify('Purchase saved');}
+    else{await api('purchases',{method:'POST',body});await refresh();S.draftPhotos=[];S.screen='records';S.busy=false;notify('Sale saved');}
   }catch(e){S.busy=false;showErr(e.message,submitForm);}
 }
-function openDetail(id,from){S.detailId=id;S.backTo=from||'records';S.confirmDelete=false;S.photoIdx=0;S.screen='detail';render();}
+function openDetail(id,from){S.detailId=id;S.backTo=from||'records';S.confirmDelete=false;S.claimOpen=false;S.claimContext='';S.photoIdx=0;S.screen='detail';render();}
 function setPhotoIdx(i){S.photoIdx=i;render();}
 async function requestDelete(){
   S.busy=true;S.busyMsg='Sending…';render();
   try{await api('purchases/'+S.detailId+'/delete-request',{method:'POST'});REQD.add(S.detailId);
     S.confirmDelete=false;S.busy=false;notify('Delete request sent to admin');}
   catch(e){S.busy=false;showErr(e.message,requestDelete);}}
+function openClaim(){S.claimContext='';S.claimOpen=true;render();}
+function closeClaim(){if(S.busy)return;S.claimOpen=false;S.claimContext='';render();}
+async function submitClaim(){
+  if(!S.claimContext||S.busy)return;
+  S.busy=true;S.busyMsg='Sending claim…';render();
+  try{await api('purchases/'+S.detailId+'/claim-request',{method:'POST',body:JSON.stringify({context:S.claimContext})});
+    await refresh();S.busy=false;S.claimOpen=false;S.claimContext='';notify('Claim request sent to admin');}
+  catch(e){S.busy=false;showErr(e.message,submitClaim);}}
 
 function newProduct(){S.menuOpen=false;S.prodEditingId=null;S.prodPhoto=null;
   S.prodForm={name:'',price:'',note:'',categoryId:(PCATS.find(c=>c.is_default)||PCATS[0]||{}).id||''};
@@ -452,7 +481,7 @@ function topBar(l){const e=S.employee;
 function nav(a){return `<div class='nav'>
 <button class='tab ${a==='home'?'on':''}' onclick="go('home')">${I.home}<span>Home</span></button>
 <div class='gap'></div>
-<button class='tab ${a==='records'?'on':''}' onclick="go('records')">${I.rec}<span>Purchases</span></button>
+<button class='tab ${a==='records'?'on':''}' onclick="go('records')">${I.rec}<span>Sales</span></button>
 <button class='fab' onclick='newSale()'>${I.cam(28)}</button><span class='fab-lab'>Register Sale</span></div>`;}
 function go(s){S.menuOpen=false;S.screen=s;render();}
 
@@ -543,13 +572,13 @@ ${photoStrip()}
 <button class='${f.payment==='Online'?'on':''}' onclick="S.form.payment='Online';render()">Online</button></div>
 <label class='lab'>Note <span class='opt'>(optional)</span></label>
 <textarea class='note-in' rows='2' placeholder='e.g. colour, size, custom order…' oninput='S.form.note=this.value'>${esc(f.note)}</textarea>
-</div><div class='foot'><button class='submit' id='saveBtn' ${valid()&&!S.busy?'':'disabled'} onclick='submitForm()'>${S.editingId?'Save changes':'Save purchase'}</button></div></div>`;}
+</div><div class='foot'><button class='submit' id='saveBtn' ${valid()&&!S.busy?'':'disabled'} onclick='submitForm()'>${S.editingId?'Save changes':'Save sale'}</button></div></div>`;}
 
 function records(){
   const td=S.records.filter(r=>isToday(r.ts));const tk=td.reduce((a,r)=>a+r.price*r.qty,0);
   const mk=['All',...S.makers.map(m=>m.name)];
   const l=S.records.filter(r=>S.filter==='All'||r.category===S.filter).filter(r=>S.makerFilter==='All'||r.maker===S.makerFilter);
-  return `<div class='screen'>${topBar('Purchases')}<div class='scroll'>
+  return `<div class='screen'>${topBar('Sales')}<div class='scroll'>
 <div class='dark'><div style='flex:1'><p class='lab2'>Today's revenue</p><p class='num'>${money(tk)}</p></div>
 <div style='text-align:right'><p class='lab2'>Captures</p><p class='num'>${td.length}</p></div></div>
 <div class='chips'>${['All',...CATS].map(c=>`<button class='chip ${S.filter===c?'on':''}' onclick="S.filter='${jsq(c)}';render()">${esc(c)}</button>`).join('')}</div>
@@ -559,13 +588,14 @@ ${l.length?`<div class='rows'>${l.map(r=>`<button class='row' onclick="openDetai
 <div class='mid'><p class='n'>${esc(r.category)}</p><p class='m'>${fmtDate(r.ts)} · ${fmtTime(r.ts)} · ${esc(r.payment)}</p>
 <p class='mk'>${I.fl(13)}Made by ${esc(r.maker)}</p></div>
 <div class='r'><p class='p'>${money(r.price*r.qty)}</p><p class='q'>Qty ${r.qty}</p></div></button>`).join('')}</div>`
-:`<div class='empty' style='padding:40px 20px'><p>No purchases in this category yet.</p></div>`}
+:`<div class='empty' style='padding:40px 20px'><p>No sales in this category yet.</p></div>`}
 </div>${nav('records')}</div>`;}
 
 function detail(){
   const r=S.records.find(x=>x.id===S.detailId);
   if(!r){S.screen='records';return records();}
   const ph=r.photos&&r.photos.length?r.photos:[];
+  const claim=CLAIMS.get(r.id);
   const idx=Math.min(S.photoIdx,Math.max(0,ph.length-1));
   const hist=r.history.length?`<div class='hist'><p class='ht'>Edit history</p><div class='line'>
 <div style='position:relative'><div class='cd'></div><p class='v1'>Current version</p>
@@ -573,7 +603,7 @@ function detail(){
 ${r.history.map((h,i)=>`<div style='position:relative'><div class='od'></div><div class='vc'>
 <div class='vr'><span class='vl'>Version ${r.history.length-i}</span><span class='vd'>${fmtDate(h.ts)}, ${fmtTime(h.ts)}</span></div>
 <p class='vs'>${esc(h.category)} · ${money(h.price)} · Qty ${h.qty} · ${esc(h.payment)}${h.maker?' · '+esc(h.maker):''}</p></div></div>`).join('')}</div></div>`:'';
-  return `<div class='screen'><div class='head'><button class='back' onclick="go(S.backTo)">${I.back}</button><h1>Purchase</h1></div>
+  return `<div class='screen'><div class='head'><button class='back' onclick="go(S.backTo)">${I.back}</button><h1>Sale</h1></div>
 <div class='form'><div class='det-photo ph'>${ph.length?`<img src='${ph[idx]}'>`:`<span class='np'>no photo captured</span>`}</div>
 ${ph.length>1?`<div class='dthumbs'>${ph.map((p,i)=>`<button class='${i===idx?'on':''}' onclick='setPhotoIdx(${i})'><img src='${p}'></button>`).join('')}</div>`:''}
 <div class='det-h'><p class='c'>${esc(r.category)}</p><p class='p'>${money(r.price*r.qty)}</p></div>
@@ -584,10 +614,14 @@ ${ph.length>1?`<div class='r'><span class='k'>Photos</span><span class='v'>${ph.
 <div class='r'><span class='k'>Made by</span><span class='v pink'>${esc(r.maker)}</span></div>
 <div class='r'><span class='k'>Date &amp; time</span><span class='v'>${fmtDate(r.ts)}, ${fmtTime(r.ts)}</span></div></div>
 ${r.note?`<div class='noteb'><p class='l'>Note</p><p class='t'>${esc(r.note)}</p></div>`:''}
-<button class='btn-pink' onclick='editRecord()'>${I.edit(18)} Edit purchase</button>
+<button class='btn-pink' onclick='editRecord()'>${I.edit(18)} Edit sale</button>
+${claim?`<div class='reqnote ${claim.status==='approved'?'approved':''}'>${claim.status==='approved'
+?`Claim approved — ${money(claim.commission_amount)} commission at ${Number(claim.commission_rate)}%.`
+:`Claim request sent — waiting for admin approval.`}</div>`
+:`<button class='btn-out' onclick='openClaim()'>${I.tag} Claim this sale</button>`}
 ${hist}
 ${REQD.has(r.id)?`<div class='reqnote'>Delete request sent — waiting for admin approval.</div>`
-:S.confirmDelete?`<div class='confirm'><p>Ask the admin to delete this purchase? It stays visible until they approve.</p>
+:S.confirmDelete?`<div class='confirm'><p>Ask the admin to delete this sale? It stays visible until they approve.</p>
 <div class='btns'><button class='c' onclick='S.confirmDelete=false;render()'>Cancel</button>
 <button class='d' onclick='requestDelete()'>Request delete</button></div></div>`
 :`<button class='btn-red' onclick='S.confirmDelete=true;render()'>${I.trash} Request delete</button>`}
@@ -680,13 +714,21 @@ function drawer(){return `<div class='drawer-wrap'><div class='scrim' onclick='S
 <div class='drawer'><div class='dh'><div><p class='d1'>${esc(SHOP)}</p><p class='d2'>Product capture</p></div>
 <button class='dx' onclick='S.menuOpen=false;render()'>${I.x('#2b2622')}</button></div>
 <button class='d-item' onclick="go('home')">${I.home}<span>Home</span></button>
-<button class='d-item' onclick="go('records')">${I.rec}<span>Purchases</span></button>
+<button class='d-item' onclick="go('records')">${I.rec}<span>Sales</span></button>
 <button class='d-item pink' onclick='newSale()'>${I.cam(22)}<span>Register sale</span></button>
 <button class='d-item' onclick="go('allProducts')">${I.box}<span>All products</span></button>
 <button class='d-item' onclick="go('myProducts')">${I.box}<span>My products</span></button>
 <div style='flex:1'></div>
 <button class='d-item red' onclick='signOut()'>${I.out}<span>Sign out (${esc(S.employee.name)})</span></button>
 <p class='d-note'>Employees sign in with their own passkey. Passkeys are managed from the admin console.</p></div></div>`;}
+
+function claimDialog(){const options=Object.entries(CLAIM_LABELS);return `<div class='claim-wrap'><div class='scrim' onclick='closeClaim()'></div>
+<section class='claim-modal' role='dialog' aria-modal='true' aria-labelledby='claimTitle'>
+<h2 id='claimTitle'>Claim this sale</h2><p class='sub'>Choose the one option that describes when and how you made it. The admin will review your request.</p>
+<fieldset class='claim-options' aria-label='Claim context'>${options.map(([value,label])=>`<label class='claim-option ${S.claimContext===value?'on':''}'>
+<input type='radio' name='claimContext' value='${value}' ${S.claimContext===value?'checked':''} required onchange="S.claimContext='${value}';render()"><span>${label}</span></label>`).join('')}</fieldset>
+<div class='claim-actions'><button class='cancel' onclick='closeClaim()'>Cancel</button><button class='submit-claim' ${!S.claimContext?'disabled':''} onclick='submitClaim()'>Send claim</button></div>
+</section></div>`;}
 
 function render(){
   const f=$('#frame');
@@ -704,6 +746,7 @@ function render(){
   else if(S.screen==='prodForm')h=prodForm();
   else h=home();
   if(S.menuOpen&&S.employee)h+=drawer();
+  if(S.claimOpen&&S.employee)h+=claimDialog();
   if(S.busy)h+=`<div class='overlay'><div class='sp'></div><p>${esc(S.busyMsg)}</p></div>`;
   if(S.error)h+=`<div class='err-banner'><p>${esc(S.error)}</p><div class='btns'>
 ${S.lastAction?`<button class='try' onclick='retry()'>Try again</button>`:''}
