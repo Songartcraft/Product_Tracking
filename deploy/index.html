@@ -222,6 +222,13 @@ button,input,select,textarea{font-family:inherit}
 .claim-option{display:flex;align-items:flex-start;gap:11px;padding:13px 14px;border:1.5px solid #e4ddd3;border-radius:14px;background:#fff;cursor:pointer;font-size:13.5px;font-weight:700;line-height:1.35}
 .claim-option.on{border-color:#d24d84;background:#fbe4ef;color:#a83168}
 .claim-option input{margin:2px 0 0;accent-color:#d24d84;flex-shrink:0}
+.claim-option span{display:flex;flex:1;flex-direction:column;gap:3px}
+.claim-option small{font-size:11.5px;color:#9a9088;font-weight:600}
+.claim-option.on small{color:#a83168}
+.claim-estimate{margin-top:12px;padding:14px 16px;border-radius:14px;background:#fff;border:1.5px solid #eadfd5;display:grid;grid-template-columns:1fr auto;gap:3px 12px;align-items:center}
+.claim-estimate p{margin:0;font-size:12.5px;font-weight:800;color:#6b625a}
+.claim-estimate strong{grid-row:1/3;grid-column:2;font-family:'Instrument Serif',serif;font-size:28px;color:#d24d84}
+.claim-estimate span{font-size:11.5px;color:#9a9088}
 .claim-actions{display:flex;gap:10px;margin-top:18px}
 .claim-actions button{flex:1;padding:13px;border-radius:12px;font-size:14px;font-weight:800;cursor:pointer}
 .claim-actions .cancel{border:1.5px solid #e4ddd3;background:#fff;color:#6b625a}
@@ -261,12 +268,12 @@ const CLAIM_LABELS={
 };
 const S={booted:false,employee:null,screen:'gate',pin:'',codeError:'',shake:false,menuOpen:false,
 makers:[],records:[],products:[],draftPhotos:[],
-form:{category:'',makerId:'',price:'',qty:1,payment:'Cash',note:''},
+form:{category:'',makerId:'',price:'',qty:1,payment:'POS',note:''},
 editingId:null,detailId:null,backTo:'records',confirmDelete:false,photoIdx:0,
 filter:'All',makerFilter:'All',prodFilter:'All',prodBackTo:'myProducts',
 prodForm:null,prodEditingId:null,prodPhoto:null,
 productId:null,sellOpen:false,sellPrice:'',confirmProdDelete:false,
-claimOpen:false,claimContext:'',
+claimOpen:false,claimContext:'',claimSettings:{working_hours:25,workshop_materials:45,own_materials:75},
 toast:'',busy:false,busyMsg:'Saving…',error:'',lastAction:null};
 let stream=null,toastTimer=null,checking=false;
 const $=s=>document.querySelector(s);
@@ -290,6 +297,7 @@ function cfg(d){
   if(d.logo_url!==undefined)LOGO=d.logo_url||'';
   if(d.delete_requests)REQD=new Set(d.delete_requests.map(x=>x.purchase_id));
   if(d.claim_requests)CLAIMS=new Map(d.claim_requests.map(x=>[x.purchase_id,x]));
+  if(d.claim_settings)S.claimSettings=d.claim_settings;
 }
 function mapP(p){
   const list=Array.isArray(p.photos)&&p.photos.length?p.photos:(p.photo_url?[p.photo_url]:[]);
@@ -328,7 +336,7 @@ async function attempt(){
   checking=false;S.busy=false;render();
 }
 async function signOut(){try{await api('logout',{method:'POST'})}catch(e){}
-  stopCam();CLAIMS=new Map();Object.assign(S,{employee:null,screen:'gate',pin:'',menuOpen:false,records:[],products:[],draftPhotos:[],editingId:null,detailId:null,claimOpen:false,claimContext:''});render();}
+  stopCam();CLAIMS=new Map();Object.assign(S,{employee:null,screen:'gate',pin:'',menuOpen:false,records:[],products:[],draftPhotos:[],editingId:null,detailId:null,claimOpen:false,claimContext:'',claimSettings:{working_hours:25,workshop_materials:45,own_materials:75}});render();}
 
 async function startCapture(){S.menuOpen=false;S.screen='capture';render();
   try{stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}});
@@ -367,7 +375,7 @@ function onProdFile(ev){const f=ev.target.files[0];if(!f)return;scaleImg(f,u=>{S
 function cancelCap(){stopCam();S.screen=S.editingId?'detail':'home';render();}
 
 function defMaker(){const d=S.makers.find(m=>m.is_default);return d?d.id:(S.makers[0]&&S.makers[0].id)||'';}
-function toForm(){if(!S.editingId)S.form={category:'',makerId:defMaker(),price:'',qty:1,payment:'Cash',note:''};S.screen='form';render();}
+function toForm(){if(!S.editingId)S.form={category:'',makerId:defMaker(),price:'',qty:1,payment:'POS',note:''};S.screen='form';render();}
 function editRecord(){const r=S.records.find(x=>x.id===S.detailId);if(!r)return;
   S.editingId=r.id;S.draftPhotos=(r.photos||[]).slice();
   S.form={category:r.category,makerId:r.makerId,price:String(r.price),qty:r.qty,payment:r.payment,note:r.note};
@@ -393,13 +401,18 @@ async function requestDelete(){
   try{await api('purchases/'+S.detailId+'/delete-request',{method:'POST'});REQD.add(S.detailId);
     S.confirmDelete=false;S.busy=false;notify('Delete request sent to admin');}
   catch(e){S.busy=false;showErr(e.message,requestDelete);}}
-function openClaim(){S.claimContext='';S.claimOpen=true;render();}
+function claimSaleTotal(){const r=S.records.find(x=>x.id===S.detailId);return r?r.price*r.qty:0;}
+function claimRate(){return Number(S.claimSettings[S.claimContext]||0);}
+function commissionFor(total,percent){return Math.round(Number(total)*Number(percent)+Number.EPSILON)/100;}
+function claimEstimate(){return commissionFor(claimSaleTotal(),claimRate());}
+async function openClaim(){try{await refresh();S.claimContext='';S.claimOpen=true;render();}catch(e){showErr(e.message,openClaim);}}
 function closeClaim(){if(S.busy)return;S.claimOpen=false;S.claimContext='';render();}
 async function submitClaim(){
   if(!S.claimContext||S.busy)return;
   S.busy=true;S.busyMsg='Sending claim…';render();
-  try{await api('purchases/'+S.detailId+'/claim-request',{method:'POST',body:JSON.stringify({context:S.claimContext})});
-    await refresh();S.busy=false;S.claimOpen=false;S.claimContext='';notify('Claim request sent to admin');}
+  try{const d=await api('purchases/'+S.detailId+'/claim-request',{method:'POST',body:JSON.stringify({context:S.claimContext})});
+    await refresh();S.busy=false;S.claimOpen=false;S.claimContext='';
+    const c=d.claim_request;notify(c?`Claim sent — ${money(c.commission_amount)} at ${Number(c.commission_rate)}%`:'Claim request sent to admin');}
   catch(e){S.busy=false;showErr(e.message,submitClaim);}}
 
 function newProduct(){S.menuOpen=false;S.prodEditingId=null;S.prodPhoto=null;
@@ -567,8 +580,9 @@ ${photoStrip()}
 <input type='number' inputmode='decimal' placeholder='0.00' value='${esc(f.price)}' oninput='S.form.price=this.value;syncBtn()'></div>
 <label class='lab'>Quantity</label><div class='qty'><button onclick='S.form.qty=Math.max(1,S.form.qty-1);render()'>&minus;</button>
 <span>${f.qty}</span><button onclick='S.form.qty++;render()'>+</button></div>
-<label class='lab'>Payment method</label><div class='pay'>
-<button class='${f.payment==='Cash'?'on':''}' onclick="S.form.payment='Cash';render()">Cash</button>
+	<label class='lab'>Payment method</label><div class='pay'>
+	<button class='${f.payment==='POS'?'on':''}' onclick="S.form.payment='POS';render()">POS</button>
+	<button class='${f.payment==='Cash'?'on':''}' onclick="S.form.payment='Cash';render()">Cash</button>
 <button class='${f.payment==='Online'?'on':''}' onclick="S.form.payment='Online';render()">Online</button></div>
 <label class='lab'>Note <span class='opt'>(optional)</span></label>
 <textarea class='note-in' rows='2' placeholder='e.g. colour, size, custom order…' oninput='S.form.note=this.value'>${esc(f.note)}</textarea>
@@ -615,9 +629,9 @@ ${ph.length>1?`<div class='r'><span class='k'>Photos</span><span class='v'>${ph.
 <div class='r'><span class='k'>Date &amp; time</span><span class='v'>${fmtDate(r.ts)}, ${fmtTime(r.ts)}</span></div></div>
 ${r.note?`<div class='noteb'><p class='l'>Note</p><p class='t'>${esc(r.note)}</p></div>`:''}
 <button class='btn-pink' onclick='editRecord()'>${I.edit(18)} Edit sale</button>
-${claim?`<div class='reqnote ${claim.status==='approved'?'approved':''}'>${claim.status==='approved'
-?`Claim approved — ${money(claim.commission_amount)} commission at ${Number(claim.commission_rate)}%.`
-:`Claim request sent — waiting for admin approval.`}</div>`
+	${claim?`<div class='reqnote ${claim.status==='approved'?'approved':''}'>${claim.status==='approved'
+	?`Claim approved — ${money(claim.commission_amount)} commission at ${Number(claim.commission_rate)}%.`
+	:`Claim request sent — ${money(claim.commission_amount)} at ${Number(claim.commission_rate)}%, waiting for admin approval.`}</div>`
 :`<button class='btn-out' onclick='openClaim()'>${I.tag} Claim this sale</button>`}
 ${hist}
 ${REQD.has(r.id)?`<div class='reqnote'>Delete request sent — waiting for admin approval.</div>`
@@ -723,11 +737,12 @@ function drawer(){return `<div class='drawer-wrap'><div class='scrim' onclick='S
 <p class='d-note'>Employees sign in with their own passkey. Passkeys are managed from the admin console.</p></div></div>`;}
 
 function claimDialog(){const options=Object.entries(CLAIM_LABELS);return `<div class='claim-wrap'><div class='scrim' onclick='closeClaim()'></div>
-<section class='claim-modal' role='dialog' aria-modal='true' aria-labelledby='claimTitle'>
-<h2 id='claimTitle'>Claim this sale</h2><p class='sub'>Choose the one option that describes when and how you made it. The admin will review your request.</p>
-<fieldset class='claim-options' aria-label='Claim context'>${options.map(([value,label])=>`<label class='claim-option ${S.claimContext===value?'on':''}'>
-<input type='radio' name='claimContext' value='${value}' ${S.claimContext===value?'checked':''} required onchange="S.claimContext='${value}';render()"><span>${label}</span></label>`).join('')}</fieldset>
-<div class='claim-actions'><button class='cancel' onclick='closeClaim()'>Cancel</button><button class='submit-claim' ${!S.claimContext?'disabled':''} onclick='submitClaim()'>Send claim</button></div>
+	<section class='claim-modal' role='dialog' aria-modal='true' aria-labelledby='claimTitle'>
+	<h2 id='claimTitle'>Claim this sale</h2><p class='sub'>Choose the one option that describes when and how you made it. The admin will review your request.</p>
+	<fieldset class='claim-options' aria-label='Claim context'>${options.map(([value,label])=>`<label class='claim-option ${S.claimContext===value?'on':''}'>
+	<input type='radio' name='claimContext' value='${value}' ${S.claimContext===value?'checked':''} required onchange="S.claimContext='${value}';render()"><span>${label}<small>${Number(S.claimSettings[value])}% commission</small></span></label>`).join('')}</fieldset>
+	${S.claimContext?`<div class='claim-estimate'><p>Estimated commission</p><strong>${money(claimEstimate())}</strong><span>${claimRate()}% of ${money(claimSaleTotal())} sale total</span></div>`:''}
+	<div class='claim-actions'><button class='cancel' onclick='closeClaim()'>Cancel</button><button class='submit-claim' ${!S.claimContext?'disabled':''} onclick='submitClaim()'>Send claim</button></div>
 </section></div>`;}
 
 function render(){

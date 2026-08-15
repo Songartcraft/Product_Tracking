@@ -26,6 +26,22 @@ test('staff claim dialog requires exactly one supported context', () => {
   assert.match(staff, /!S\.claimContext/);
 });
 
+test('staff claim dialog shows current rate and a clearly labelled GBP estimate', () => {
+  assert.match(staff, /claimSettings:\{working_hours:25,workshop_materials:45,own_materials:75\}/);
+  assert.match(staff, /d\.claim_settings/);
+  assert.match(staff, /commissionFor\(claimSaleTotal\(\),claimRate\(\)\)/);
+  assert.match(staff, /Estimated commission/);
+  assert.match(staff, /sale total/);
+  assert.match(staff, /await refresh\(\);S\.claimContext='';S\.claimOpen=true/);
+});
+
+test('staff sales default new records to POS while retaining all payment choices', () => {
+  assert.match(staff, /payment:'POS'/);
+  for (const payment of ['POS', 'Cash', 'Online']) {
+    assert.match(staff, new RegExp("S\\.form\\.payment='" + payment + "'"));
+  }
+});
+
 test('admin UI exposes Sales and separate claim/delete request areas', () => {
   assert.match(admin, /\['purchases','Sales'\]/);
   assert.match(admin, /\['claimRequests','Claim requests'\]/);
@@ -41,6 +57,25 @@ test('admin claim review shows context and commission and wires both decisions',
   assert.match(admin, /admin\/claim-requests\/'\+id\+'\/approve/);
   assert.match(admin, /admin\/claim-requests\/'\+id/);
   assert.match(admin, /method:'DELETE'/);
+  assert.match(admin, /openDetail\('\$\{c\.purchase_id\}'\)/);
+});
+
+test('admin Sales and Employees expose approved commission allocations', () => {
+  assert.match(admin, /claimAllocations:\[\]/);
+  assert.match(admin, /d\.claim_allocations/);
+  assert.match(admin, /Claimed by/);
+  assert.match(admin, /Commission/);
+  assert.match(admin, /function employeeDetail\(\)/);
+  assert.match(admin, /Approved claimed sales/);
+  assert.match(admin, /Products added/);
+  assert.match(admin, /Products sold/);
+  assert.match(admin, /openEmployeeDetail\('/);
+});
+
+test('admin sale editor offers POS, Cash and Online', () => {
+  for (const payment of ['POS', 'Cash', 'Online']) {
+    assert.match(admin, new RegExp("setPay\\('" + payment + "'\\)"));
+  }
 });
 
 test('admin settings persist all commission rates and place Made by after Sales Categories', () => {

@@ -71,6 +71,12 @@ test.beforeEach(() => {
     get_claim_settings: { working_hours: 25, workshop_materials: 45, own_materials: 75 },
     list_employee_claim_requests: [{ id: 'claim-1', purchase_id: 'sale-1', status: 'pending' }],
     list_pending_claim_requests: [{ id: 'claim-1', purchase_id: 'sale-1', status: 'pending' }],
+    list_approved_claim_allocations: [{
+      id: 'claim-approved', purchase_id: 'sale-2', requested_by_id: 'staff-2',
+      requested_by: 'Jamie Claimant', status: 'approved', commission_amount: 18.75,
+    }],
+    create_purchase: { id: 'sale-new', payment: 'POS' },
+    update_purchase: { id: 'sale-1', payment: 'POS' },
     list_categories: [],
     get_branding: { shop_name: 'Song Art & Craft', logo_url: '' },
     list_product_categories: [],
@@ -108,6 +114,62 @@ test('legacy purchase routes use Sales wording in user-facing errors', async () 
   const remove = await callApi(adminCookie, 'DELETE', 'admin/employees/staff-1', undefined);
   assert.equal(remove.statusCode, 409);
   assert.deepEqual(remove.payload, { error: 'They have logged sales, so they were kept. Set them Inactive instead.' });
+});
+
+test('new sales default to POS and accept each supported payment method', async () => {
+  const omitted = await callApi(staffCookie, 'POST', 'purchases', {
+    category: 'Glass', price: 10, quantity: 2, maker_id: 'maker-1',
+  });
+  assert.equal(omitted.statusCode, 200);
+  assert.equal(lastRpc('create_purchase').payload.p_payload.payment, 'POS');
+
+  requests = [];
+  const empty = await callApi(staffCookie, 'POST', 'purchases', {
+    category: 'Glass', price: 10, quantity: 1, maker_id: 'maker-1', payment: '',
+  });
+  assert.equal(empty.statusCode, 200);
+  assert.equal(lastRpc('create_purchase').payload.p_payload.payment, 'POS');
+
+  for (const payment of ['POS', 'Cash', 'Online']) {
+    requests = [];
+    const response = await callApi(staffCookie, 'POST', 'purchases', {
+      category: 'Glass', price: 10, quantity: 1, maker_id: 'maker-1', payment,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(lastRpc('create_purchase').payload.p_payload.payment, payment);
+  }
+});
+
+test('sale payment validation rejects unsupported values before the database', async () => {
+  const response = await callApi(staffCookie, 'POST', 'purchases', {
+    category: 'Glass', price: 10, maker_id: 'maker-1', payment: 'Card',
+  });
+  assert.equal(response.statusCode, 400);
+  assert.deepEqual(response.payload, { error: 'Choose POS, Cash or Online.' });
+  assert.equal(lastRpc('create_purchase'), undefined);
+});
+
+test('sale updates preserve omitted payment and validate explicit payment values', async () => {
+  const omitted = await callApi(staffCookie, 'PATCH', 'purchases/sale-1', { note: 'unchanged payment' });
+  assert.equal(omitted.statusCode, 200);
+  assert.equal(Object.hasOwn(lastRpc('update_purchase').payload.p_payload, 'payment'), false);
+
+  requests = [];
+  const pos = await callApi(staffCookie, 'PATCH', 'purchases/sale-1', { payment: 'POS' });
+  assert.equal(pos.statusCode, 200);
+  assert.equal(lastRpc('update_purchase').payload.p_payload.payment, 'POS');
+
+  requests = [];
+  const invalid = await callApi(staffCookie, 'PATCH', 'purchases/sale-1', { payment: 'Card' });
+  assert.equal(invalid.statusCode, 400);
+  assert.deepEqual(invalid.payload, { error: 'Choose POS, Cash or Online.' });
+  assert.equal(lastRpc('update_purchase'), undefined);
+
+  requests = [];
+  const empty = await callApi(staffCookie, 'PATCH', 'purchases/sale-1', { payment: '' });
+  assert.equal(empty.statusCode, 400);
+  assert.deepEqual(empty.payload, { error: 'Choose POS, Cash or Online.' });
+  assert.equal(lastRpc('update_purchase'), undefined);
 });
 
 test('claim creation requires one supported context', async () => {
@@ -217,6 +279,8 @@ test('bootstrap scopes claims to staff and returns pending claims to admins', as
   assert.deepEqual(lastRpc('list_employee_claim_requests').payload.p_payload, {
     requested_by: '11111111-1111-4111-8111-111111111111',
   });
+  assert.equal(staff.payload.claim_allocations, undefined);
+  assert.equal(lastRpc('list_approved_claim_allocations'), undefined);
 
   requests = [];
   const admin = await callApi(adminCookie, 'GET', 'bootstrap', undefined);
@@ -224,4 +288,6 @@ test('bootstrap scopes claims to staff and returns pending claims to admins', as
   assert.deepEqual(admin.payload.claim_requests, rpcResults.list_pending_claim_requests);
   assert.deepEqual(admin.payload.claim_settings, rpcResults.get_claim_settings);
   assert.deepEqual(lastRpc('list_pending_claim_requests').payload.p_payload, {});
+  assert.deepEqual(admin.payload.claim_allocations, rpcResults.list_approved_claim_allocations);
+  assert.match(lastRpc('list_approved_claim_allocations').url, /\/rpc\/app_rpc6$/);
 });

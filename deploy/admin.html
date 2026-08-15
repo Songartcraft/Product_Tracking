@@ -71,12 +71,12 @@ header .sub{margin:4px 0 0;font-size:13.5px;color:#9a9088}
 .trow{display:grid;gap:12px;align-items:center;padding:14px 22px;border-top:1px solid #f4efe8;background:none;border-left:0;border-right:0;border-bottom:0;width:100%;text-align:left}
 button.trow{cursor:pointer}
 .g-recent{grid-template-columns:2fr 1.4fr 1fr 1fr 1.1fr}
-.g-emp{grid-template-columns:2fr 2.2fr 1.2fr 1fr 1fr 1fr}
+.g-emp{grid-template-columns:1.8fr 1.8fr 1.1fr .8fr .8fr .9fr 1.2fr}
 .g-mak{grid-template-columns:2.4fr 1fr .8fr}
-.g-pur{grid-template-columns:1.8fr 1.2fr 1.2fr .9fr .7fr 1fr 1.1fr .6fr}
+.g-pur{grid-template-columns:1.6fr 1fr 1fr .8fr .55fr .8fr 1fr .9fr .8fr .45fr}
 .g-prod{grid-template-columns:2fr 1fr 1.2fr .9fr .9fr 1fr .9fr}
 .g-req{grid-template-columns:2fr 1.2fr 1.2fr .9fr 1fr 1.4fr}
-.g-claim{grid-template-columns:1.8fr 1.1fr 1.1fr 1.8fr .9fr 1fr 1.3fr}
+.g-claim{grid-template-columns:1.8fr 1.1fr 1.1fr 1.8fr .9fr 1fr 1.8fr}
 .thumb{position:relative;width:42px;height:42px;border-radius:9px;overflow:hidden;background:repeating-linear-gradient(45deg,#efe7db,#efe7db 5px,#f6f0e6 5px,#f6f0e6 10px);flex-shrink:0}
 .thumb img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
 .cell{display:flex;align-items:center;gap:12px;min-width:0}
@@ -182,6 +182,15 @@ button.trow{cursor:pointer}
 .hist .vlab{font-size:12.5px;font-weight:700}
 .hist .vdate{font-size:11.5px;color:#b3aa9f}
 .hist .vsum{margin:4px 0 0;font-size:12.5px;color:#6b625a}
+.emp-stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:24px}
+.emp-stat{background:#fff;border-radius:13px;padding:14px;box-shadow:0 1px 5px rgba(60,45,30,.05)}
+.emp-stat .lab{margin:0;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#a89e92;font-weight:800}
+.emp-stat .val{margin:5px 0 0;font-family:'Instrument Serif',serif;font-size:26px;color:#2b2622}
+.emp-stat .sub{margin:2px 0 0;font-size:11.5px;color:#9a9088}
+.detail-section{margin-top:24px}.detail-section h3{margin:0 0 10px;font-size:14px;font-weight:800}
+.detail-list{display:flex;flex-direction:column;gap:8px}
+.detail-row{width:100%;border:1px solid #ebe4da;background:#fff;border-radius:12px;padding:12px 13px;display:flex;align-items:center;gap:12px;text-align:left}
+button.detail-row{cursor:pointer}.detail-row .main{flex:1;min-width:0}.detail-row .name{margin:0;font-size:13.5px;font-weight:750}.detail-row .meta{margin:3px 0 0;font-size:11.5px;color:#9a9088}.detail-row .amount{text-align:right;font-size:13px;font-weight:800;color:#d24d84;white-space:nowrap}
 .toast{position:fixed;bottom:28px;left:50%;transform:translateX(-50%);background:#2b2622;color:#fff;padding:13px 24px;border-radius:999px;font-size:14px;font-weight:600;z-index:90;box-shadow:0 10px 30px rgba(30,22,16,.35);display:flex;align-items:center;gap:9px}
 </style>
 </head>
@@ -191,14 +200,15 @@ button.trow{cursor:pointer}
 <script>
 const CUR='£';
 const S={booted:false,admin:null,tab:'overview',adminId:'',loginError:'',shake:false,busy:false,
-employees:[],makers:[],purchases:[],categories:[],admins:[],deleteRequests:[],claimRequests:[],products:[],productCats:[],roles:[],
+employees:[],makers:[],purchases:[],categories:[],admins:[],deleteRequests:[],claimRequests:[],claimAllocations:[],products:[],productCats:[],roles:[],
 claimSettings:{working_hours:25,workshop_materials:45,own_materials:75},
 shopName:'Song Art & Craft',logoUrl:'',
 filter:'All',makerFilter:'All',empFilter:'All',sort:{key:'date',dir:'desc'},
 prodEmpFilter:'All',makerEditId:null,catEditId:null,roleEditId:null,
 empModalOpen:false,empEditingId:null,ef:null,efError:'',empConfirmId:null,revealed:{},
 prodModalOpen:false,prodEditingId:null,pf2:null,pfError:'',prodConfirmId:null,
-detailOpen:false,detailId:null,pf:null,pdConfirmDelete:false,toast:''};
+detailOpen:false,detailId:null,pf:null,pdConfirmDelete:false,
+employeeDetailOpen:false,employeeDetailId:null,toast:''};
 let toastTimer=null;
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
@@ -234,6 +244,7 @@ function apply(d){
   if(d.logo_url!==undefined)S.logoUrl=d.logo_url||'';
   S.admins=d.admins||S.admins;S.deleteRequests=d.delete_requests||[];
   S.claimRequests=d.claim_requests||[];S.claimSettings=d.claim_settings||S.claimSettings;
+  S.claimAllocations=d.claim_allocations||[];
   S.products=d.products||[];S.productCats=d.product_categories||S.productCats;
   S.roles=d.roles||S.roles;
 }
@@ -257,8 +268,11 @@ async function doLogin(){
     setTimeout(()=>{S.shake=false;render()},450);}
 }
 async function logout(){try{await api('logout',{method:'POST'})}catch(e){}
-  Object.assign(S,{admin:null,adminId:'',tab:'overview',employees:[],purchases:[],admins:[],deleteRequests:[],claimRequests:[],revealed:{},detailOpen:false,empModalOpen:false});render();}
+  Object.assign(S,{admin:null,adminId:'',tab:'overview',employees:[],purchases:[],admins:[],deleteRequests:[],claimRequests:[],claimAllocations:[],revealed:{},detailOpen:false,employeeDetailOpen:false,empModalOpen:false});render();}
 function go(t){S.tab=t;render();}
+function claimFor(purchaseId){return S.claimAllocations.find(c=>c.purchase_id===purchaseId)||null;}
+function claimsForEmployee(employeeId){return S.claimAllocations.filter(c=>c.requested_by_id===employeeId);}
+function employeeCommission(employeeId){return claimsForEmployee(employeeId).reduce((sum,c)=>sum+Number(c.commission_amount||0),0);}
 
 function blankEf(){return{first:'',last:'',email:'',phone:'',code:'',role:(roleNames()[0]||'Employee'),status:'Active'};}
 function openAddEmp(){S.empModalOpen=true;S.empEditingId=null;S.ef=blankEf();S.efError='';render();}
@@ -352,9 +366,14 @@ function sorted(){
   return l.sort((a,b)=>{const x=v(a),y=v(b);return x<y?-d:x>y?d:0;});
 }
 function openDetail(id){const r=S.purchases.find(x=>x.id===id);if(!r)return;
+  S.employeeDetailOpen=false;
   S.detailOpen=true;S.detailId=id;S.pdConfirmDelete=false;
   S.pf={category:r.category,makerId:r.makerId,price:String(r.price),qty:r.qty,payment:r.payment,note:r.note};render();}
 function closeDetail(){S.detailOpen=false;S.pdConfirmDelete=false;render();}
+function openEmployeeDetail(id){if(!S.employees.some(e=>e.id===id))return;
+  S.detailOpen=false;S.employeeDetailOpen=true;S.employeeDetailId=id;render();}
+function closeEmployeeDetail(){S.employeeDetailOpen=false;S.employeeDetailId=null;render();}
+function openClaimedSale(id){S.employeeDetailOpen=false;openDetail(id);}
 function readPf(){S.pf={category:$('#pfCat').value,makerId:$('#pfMaker').value,price:$('#pfPrice').value,qty:$('#pfQty').value,payment:S.pf.payment,note:$('#pfNote').value};}
 async function saveSale(){readPf();const p=S.pf;
   if(!p.category||!(Number(p.price)>0))return notify('Enter a price greater than zero.');
@@ -445,14 +464,15 @@ ${S.purchases.length?S.purchases.slice(0,5).map(r=>`<button class='trow g-recent
 <span class='c-dim'>${esc(r.payment)}</span><span class='c-date' style='text-align:right'>${fmtDate(r.ts)}</span></button>`).join(''):`<div class='empty'>No sales logged yet.</div>`}</div>`;}
 
 function employees(){return `<div class='panel'>
-<div class='thead g-emp'><span>Employee</span><span>Contact</span><span>Passkey</span><span>Role</span><span>Status</span><span style='text-align:right'>Actions</span></div>
+<div class='thead g-emp'><span>Employee</span><span>Contact</span><span>Passkey</span><span>Role</span><span>Status</span><span>Commission</span><span style='text-align:right'>Actions</span></div>
 ${S.employees.map(e=>{const rv=S.revealed[e.id];return `<div class='trow g-emp'>
 <div class='cell'><div class='emp-av'>${inits(e.first_name,e.last_name)}</div><div style='min-width:0'><p class='emp-name'>${esc(e.first_name+' '+e.last_name)}</p></div></div>
 <div style='min-width:0'><p class='emp-mail'>${esc(e.email||'—')}</p><p class='emp-phone'>${esc(e.phone||'')}</p></div>
 <div style='display:flex;align-items:center;gap:7px'><span class='code'>${rv!==undefined?esc(rv):'••••••'}</span>
 <button class='eye ${rv!==undefined?'on':''}' aria-label='Reveal' onclick="toggleReveal('${e.id}')">${eye(rv!==undefined)}</button></div>
 <span class='c-dim'>${esc(e.role)}</span><span class='pill ${e.status==='Active'?'active':'inactive'}'>${esc(e.status)}</span>
-<div style='display:flex;gap:8px;justify-content:flex-end'><button class='act-btn' onclick="openEditEmp('${e.id}')">${IC.edit}</button>
+<span class='c-price'>${money(employeeCommission(e.id))}</span>
+<div style='display:flex;gap:8px;justify-content:flex-end'><button class='act-btn' title='View employee' onclick="openEmployeeDetail('${e.id}')">${IC.chev}</button><button class='act-btn' title='Edit employee' onclick="openEditEmp('${e.id}')">${IC.edit}</button>
 <button class='act-btn danger' onclick="S.empConfirmId='${e.id}';render()">${IC.trash}</button></div></div>`;}).join('')}</div>`;}
 
 function makers(){const c={};S.purchases.forEach(r=>{c[r.maker]=(c[r.maker]||0)+1;});
@@ -475,12 +495,12 @@ function purchases(){
   return `<div class='chips'><span class='mlab'>Category</span>${['All',...catNames()].map(x=>`<button class='chip ${S.filter===x?'on':''}' onclick="S.filter='${jsq(x)}';render()">${esc(x)}</button>`).join('')}</div>
 <div class='chips'><span class='mlab'>Made by</span>${mk.map(x=>`<button class='chip ${S.makerFilter===x?'on':''}' onclick="S.makerFilter='${jsq(x)}';render()">${esc(x)}</button>`).join('')}</div>
 <div class='chips' style='margin-bottom:18px'><span class='mlab'>Employee</span>${em.map(x=>`<button class='chip ${S.empFilter===x?'on':''}' onclick="S.empFilter='${jsq(x)}';render()">${esc(x)}</button>`).join('')}</div>
-<div class='panel'><div class='thead g-pur'>${th('category','Product')}${th('maker','Made by')}${th('employee','Employee')}${th('amount','Amount')}${th('qty','Qty')}${th('payment','Payment')}${th('date','Date')}<span style='text-align:right'>View</span></div>
-${l.length?l.map(r=>`<button class='trow g-pur' onclick="openDetail('${r.id}')">
+<div class='panel'><div class='thead g-pur'>${th('category','Product')}${th('maker','Made by')}${th('employee','Employee')}${th('amount','Amount')}${th('qty','Qty')}${th('payment','Payment')}<span>Claimed by</span><span>Commission</span>${th('date','Date')}<span style='text-align:right'>View</span></div>
+${l.length?l.map(r=>{const a=claimFor(r.id);return `<button class='trow g-pur' onclick="openDetail('${r.id}')">
 <div class='cell'><div class='thumb'>${r.photo?`<img src='${r.photo}'>`:''}</div><div style='min-width:0'><p class='nm'>${esc(r.category)}</p>${r.updatedTs?`<p class='ed'>edited</p>`:''}</div></div>
 <span class='c-maker'>${esc(r.maker)}</span><span class='c-dim'>${esc(r.employee)}</span><span class='c-price'>${money(r.price*r.qty)}</span>
-<span class='c-dim'>${r.qty}</span><span class='c-dim'>${esc(r.payment)}</span><span class='c-date'>${fmtDate(r.ts)}</span>
-<span style='text-align:right;color:#d24d84'>${IC.chev}</span></button>`).join(''):`<div class='empty'>No sales match this filter.</div>`}</div>`;}
+<span class='c-dim'>${r.qty}</span><span class='c-dim'>${esc(r.payment)}</span><span class='c-dim'>${a?esc(a.requested_by):'—'}</span><span class='c-price'>${a?money(a.commission_amount):'—'}</span><span class='c-date'>${fmtDate(r.ts)}</span>
+<span style='text-align:right;color:#d24d84'>${IC.chev}</span></button>`;}).join(''):`<div class='empty'>No sales match this filter.</div>`}</div>`;}
 
 function products(){
   const list=S.products.filter(p=>S.prodEmpFilter==='All'||p.employee===S.prodEmpFilter);
@@ -535,7 +555,7 @@ ${S.claimRequests.map(c=>`<div class='trow g-claim'>
 <span class='c-dim'>${esc(c.requested_by)}</span><span class='c-dim'>${esc(c.logged_by||'—')}</span>
 <span class='c-dim'>${esc(CLAIM_LABELS[c.context]||c.context)} <strong>(${Number(c.commission_rate)}%)</strong></span>
 <span class='c-price'>${money(c.commission_amount)}</span><span class='c-date'>${fmtDate(new Date(c.created_at).getTime())}</span>
-<div style='display:flex;gap:8px;justify-content:flex-end'><button class='mini-cancel' onclick="rejectClaim('${c.id}')">Reject</button>
+<div style='display:flex;gap:8px;justify-content:flex-end'><button class='mini-cancel' onclick="openDetail('${c.purchase_id}')">View sale</button><button class='mini-cancel' onclick="rejectClaim('${c.id}')">Reject</button>
 <button class='mini-btn' style='background:#3f7d4f' onclick="approveClaim('${c.id}')">Approve</button></div></div>`).join('')}</div>`;}
 
 function settings(){
@@ -613,9 +633,34 @@ function confirmModal(title,text,onYes,yesLabel){return `<div class='modal-wrap'
 <div class='m-btns' style='margin-top:0'><button class='m-cancel' style='padding:13px' onclick='S.empConfirmId=null;S.prodConfirmId=null;render()'>Cancel</button>
 <button class='c-remove' onclick="${onYes}">${yesLabel}</button></div></div></div>`;}
 
+function employeeDetail(){
+  const e=S.employees.find(x=>x.id===S.employeeDetailId);if(!e)return '';
+  const claimed=claimsForEmployee(e.id);
+  const commission=claimed.reduce((sum,c)=>sum+Number(c.commission_amount||0),0);
+  const claimedGross=claimed.reduce((sum,c)=>sum+Number(c.sale_total!=null?c.sale_total:Number(c.price||0)*Number(c.quantity||0)),0);
+  const added=S.products.filter(p=>p.employee_id===e.id);
+  const sold=added.filter(p=>p.sold_at);
+  const addedValue=added.reduce((sum,p)=>sum+Number(p.price||0),0);
+  const soldTotal=sold.reduce((sum,p)=>sum+Number(p.sold_price||0),0);
+  return `<div class='so-wrap'><div class='scrim' style='animation:fade .16s ease;background:rgba(30,22,16,.45)' onclick='closeEmployeeDetail()'></div>
+<div class='so'><div class='so-head'><div><h2>${esc(e.first_name+' '+e.last_name)}</h2><p style='margin:3px 0 0;font-size:12px;color:#9a9088'>${esc(e.role)} · ${esc(e.status)}</p></div><button class='mx' onclick='closeEmployeeDetail()'>${IC.x}</button></div>
+<div class='so-body'><div class='emp-stats'>
+<div class='emp-stat'><p class='lab'>Commission</p><p class='val' style='color:#d24d84'>${money(commission)}</p><p class='sub'>approved allocation</p></div>
+<div class='emp-stat'><p class='lab'>Claimed sales</p><p class='val'>${claimed.length}</p><p class='sub'>${money(claimedGross)} gross</p></div>
+<div class='emp-stat'><p class='lab'>Products added</p><p class='val'>${added.length}</p><p class='sub'>${money(addedValue)} listed</p></div>
+<div class='emp-stat'><p class='lab'>Products sold</p><p class='val'>${sold.length}</p><p class='sub'>${money(soldTotal)} sold</p></div></div>
+
+<section class='detail-section'><h3>Approved claimed sales</h3><div class='detail-list'>${claimed.length?claimed.map(c=>{const total=Number(c.sale_total!=null?c.sale_total:Number(c.price||0)*Number(c.quantity||0));return `<button class='detail-row' onclick="openClaimedSale('${c.purchase_id}')">
+<div class='thumb'>${c.photo_url?`<img src='${c.photo_url}'>`:''}</div><div class='main'><p class='name'>${esc(c.category)}</p><p class='meta'>${fmtDate(new Date(c.sale_created_at).getTime())} · ${Number(c.commission_rate)}% of ${money(total)}</p></div><span class='amount'>${money(c.commission_amount)}<br><small style='color:#9a9088'>View sale</small></span></button>`;}).join(''):`<div class='empty' style='padding:22px 8px'>No approved claimed sales.</div>`}</div></section>
+
+<section class='detail-section'><h3>Products added</h3><div class='detail-list'>${added.length?added.map(p=>`<div class='detail-row'><div class='thumb'>${p.photo_url?`<img src='${p.photo_url}'>`:''}</div><div class='main'><p class='name'>${esc(p.name)}</p><p class='meta'>${esc(p.category)} · ${fmtDate(new Date(p.created_at).getTime())}${p.sold_at?' · Sold':''}</p></div><span class='amount'>${money(p.price)}</span></div>`).join(''):`<div class='empty' style='padding:22px 8px'>No products added.</div>`}</div></section>
+
+<section class='detail-section'><h3>Products sold</h3><div class='detail-list'>${sold.length?sold.map(p=>`<div class='detail-row'><div class='thumb'>${p.photo_url?`<img src='${p.photo_url}'>`:''}</div><div class='main'><p class='name'>${esc(p.name)}</p><p class='meta'>${fmtDate(new Date(p.sold_at).getTime())}${p.sold_by_name?' · registered by '+esc(p.sold_by_name):''}</p></div><span class='amount'>${money(p.sold_price)}</span></div>`).join(''):`<div class='empty' style='padding:22px 8px'>No products sold.</div>`}</div></section>
+</div></div></div>`;}
+
 function slideOver(){
   const r=S.purchases.find(x=>x.id===S.detailId);if(!r)return '';
-  const p=S.pf;const opts=Array.from(new Set([...catNames(),p.category]));
+  const p=S.pf;const allocation=claimFor(r.id);const opts=Array.from(new Set([...catNames(),p.category]));
   const hist=r.history.length?`<div class='hist'><p class='ht'>Edit history</p><div class='line'>
 <div style='position:relative'><div class='cur-dot'></div><p class='cv1'>Current version</p><p class='cv2'>${r.updatedTs?fmtDate(r.updatedTs)+', '+fmtTime(r.updatedTs):fmtDate(r.ts)+', '+fmtTime(r.ts)}</p></div>
 ${r.history.map((h,i)=>`<div style='position:relative'><div class='old-dot'></div><div class='vcard'>
@@ -628,11 +673,13 @@ ${r.history.map((h,i)=>`<div style='position:relative'><div class='old-dot'></di
 <label class='so-label'>Made by</label><div class='sel' style='margin-bottom:14px'><select class='so-in' id='pfMaker'>${S.makers.map(m=>`<option value='${m.id}'${p.makerId===m.id?' selected':''}>${esc(m.name)}</option>`).join('')}</select>${IC.car}</div>
 <div class='so-grid'><div><label class='so-label'>Price (${CUR})</label><input class='so-in' id='pfPrice' type='number' value='${esc(p.price)}' style='font-weight:600'></div>
 <div><label class='so-label'>Quantity</label><input class='so-in' id='pfQty' type='number' min='1' value='${p.qty}'></div></div>
-<label class='so-label'>Payment</label><div style='display:flex;gap:10px;margin-bottom:14px'>
-<button class='pay-btn ${p.payment==='Cash'?'on':''}' onclick="setPay('Cash')">Cash</button>
+	<label class='so-label'>Payment</label><div style='display:flex;gap:10px;margin-bottom:14px'>
+	<button class='pay-btn ${p.payment==='POS'?'on':''}' onclick="setPay('POS')">POS</button>
+	<button class='pay-btn ${p.payment==='Cash'?'on':''}' onclick="setPay('Cash')">Cash</button>
 <button class='pay-btn ${p.payment==='Online'?'on':''}' onclick="setPay('Online')">Online</button></div>
-<label class='so-label'>Note</label><textarea class='so-in' id='pfNote' rows='2' style='resize:none;margin-bottom:8px'>${esc(p.note)}</textarea>
-<p class='so-meta'>Logged by <strong>${esc(r.employee)}</strong> · ${fmtDate(r.ts)}, ${fmtTime(r.ts)}</p>
+	<label class='so-label'>Note</label><textarea class='so-in' id='pfNote' rows='2' style='resize:none;margin-bottom:8px'>${esc(p.note)}</textarea>
+	<p class='so-meta'>Logged by <strong>${esc(r.employee)}</strong> · ${fmtDate(r.ts)}, ${fmtTime(r.ts)}</p>
+	${allocation?`<div class='so-confirm' style='margin:0 0 16px;background:#f5eaf0;border-color:#e6b8ce'><p style='color:#a83168;margin:0'>Claimed by ${esc(allocation.requested_by)} · ${money(allocation.commission_amount)} at ${Number(allocation.commission_rate)}%</p></div>`:''}
 <div class='so-btns'><button class='so-save' onclick='saveSale()'>Save changes</button>
 ${S.pdConfirmDelete?'':`<button class='so-del' onclick='S.pdConfirmDelete=true;readPf();render()'>Delete</button>`}</div>
 ${S.pdConfirmDelete?`<div class='so-confirm'><p>Delete this sale permanently?</p><div style='display:flex;gap:10px'>
@@ -657,7 +704,8 @@ ${S.tab==='employees'?`<button class='add-btn' onclick='openAddEmp()'>${IC.plus}
     if(S.empConfirmId){const e=S.employees.find(x=>x.id===S.empConfirmId);
       h+=confirmModal('Remove '+esc(e?e.first_name+' '+e.last_name:'')+'?','Their passkey stops working immediately. Sales they logged are kept.','confirmEmpDelete()','Remove user');}
     if(S.prodConfirmId){h+=confirmModal('Delete this product?','It is removed from the shared catalogue for everyone.',`delProd(&#39;${S.prodConfirmId}&#39;)`,'Delete product');}
-    if(S.detailOpen)h+=slideOver();
+	    if(S.detailOpen)h+=slideOver();
+	    if(S.employeeDetailOpen)h+=employeeDetail();
   }
   if(S.toast)h+=`<div class='toast'>${IC.check}${esc(S.toast)}</div>`;
   root.innerHTML=h;

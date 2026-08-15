@@ -3,13 +3,14 @@
 // vercel.json rewrites /api/(.*) -> /api?path=$1
 const bcrypt = require('bcryptjs');
 const {
-  rpc, rpc2, rpc3, rpc4, rpc5, sha256hex, setSession, clearSession, readSession, fail,
+  rpc, rpc2, rpc3, rpc4, rpc5, rpc6, sha256hex, setSession, clearSession, readSession, fail,
 } = require('./_lib.js');
 const {
   DEFAULT_COMMISSION_SETTINGS,
   normalizeClaimContext,
   validateCommissionSettings,
 } = require('./_claims.js');
+const { normalizeNewSalePayment, normalizePayment } = require('./_sales.js');
 const R2 = require('./_r2.js');
 
 const seg = (p) => String(p || '').split('?')[0].split('/').filter(Boolean);
@@ -150,6 +151,7 @@ module.exports = async (req, res) => {
       if (session.t === 'admin') {
         out.employees = await rpc('list_employees');
         try { out.admins = await rpc2('list_admins'); } catch (e) { out.admins = []; }
+        try { out.claim_allocations = await rpc6('list_approved_claim_allocations'); } catch (e) { out.claim_allocations = []; }
       }
       return res.status(200).json(out);
     }
@@ -163,12 +165,15 @@ module.exports = async (req, res) => {
         const x = body(req);
         if (!x.category) return fail(res, 400, 'Please choose a category before saving.');
         if (!(Number(x.price) > 0)) return fail(res, 400, 'Enter a price greater than zero.');
+        let payment;
+        try { payment = normalizeNewSalePayment(x.payment); }
+        catch (e) { return fail(res, 400, e.message); }
         const photos = await toCloud(photoList(x), 'purchases');
         const purchase = await rpc('create_purchase', {
           photo_url: photos[0] || '', photo_path: '', category: x.category,
           price: String(Number(x.price)),
           quantity: String(Math.max(1, parseInt(x.quantity, 10) || 1)),
-          payment: x.payment === 'Online' ? 'Online' : 'Cash',
+          payment,
           note: (x.note || '').trim(), maker_id: x.maker_id, employee_id: s.id,
         });
         if (photos.length && purchase && purchase.id) {
@@ -207,7 +212,10 @@ module.exports = async (req, res) => {
         if (x.category !== undefined) payload.category = x.category;
         if (x.price !== undefined) payload.price = String(Number(x.price));
         if (x.quantity !== undefined) payload.quantity = String(Math.max(1, parseInt(x.quantity, 10) || 1));
-        if (x.payment !== undefined) payload.payment = x.payment === 'Online' ? 'Online' : 'Cash';
+        if (x.payment !== undefined) {
+          try { payload.payment = normalizePayment(x.payment); }
+          catch (e) { return fail(res, 400, e.message); }
+        }
         if (x.note !== undefined) payload.note = (x.note || '').trim();
         if (x.maker_id !== undefined) payload.maker_id = x.maker_id;
 
