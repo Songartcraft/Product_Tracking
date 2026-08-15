@@ -274,4 +274,3 @@ git commit -m "Add configurable sale claim requests"
 ```
 
 Send the source task the commit, verification evidence, migration deployment note, and whether any work remains.
-

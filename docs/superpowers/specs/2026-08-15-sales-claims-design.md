@@ -46,4 +46,3 @@ The standalone “Made by” sidebar item is removed. Its existing add, rename, 
 The API rejects unauthenticated, wrong-role, invalid-context, invalid-percentage, missing-sale, already-resolved, and duplicate-active requests. SQL constraints remain authoritative under concurrent requests.
 
 Node’s built-in test runner will exercise real request routing/session validation with only the external Supabase fetch boundary stubbed. Pure claim validation and commission calculations will have table-driven tests. Verification also includes JavaScript syntax checks for both embedded apps, the full test suite, a clean diff check, and browser/static rendering of the key screens where practical without production credentials.
-
