@@ -1,0 +1,30 @@
+name: Sales portal production health
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  production-health:
+    name: Check the live sales database
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check the database through the public sales portal
+        shell: bash
+        run: |
+          if ! response=$(curl --fail --silent --show-error --connect-timeout 5 \
+            --max-time 10 --retry 2 --retry-all-errors --retry-max-time 35 \
+            https://sale.songartcraft.com/api/health); then
+            echo "::error::The sales portal health endpoint could not reach a healthy state."
+            exit 1
+          fi
+
+          if ! jq -e 'type == "object" and .ok == true and .db == true' \
+            >/dev/null 2>&1 <<< "$response"; then
+            echo "::error::The sales portal did not report a healthy database."
+            exit 1
+          fi
