@@ -13,18 +13,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
-      - name: Check the database through the public sales portal
+      - name: Ping the production database once
         shell: bash
         run: |
-          if ! response=$(curl --fail --silent --show-error --connect-timeout 5 \
-            --max-time 10 --retry 2 --retry-all-errors --retry-max-time 35 \
-            https://sale.songartcraft.com/api/health); then
-            echo "::error::The sales portal health endpoint could not reach a healthy state."
+          if ! status=$(curl --silent --show-error --connect-timeout 5 \
+            --max-time 10 --output /dev/null --write-out '%{http_code}' \
+            https://sale.songartcraft.com/api/db-ping); then
+            echo "::error::Could not reach the sales portal database ping."
             exit 1
           fi
 
-          if ! jq -e 'type == "object" and .ok == true and .db == true' \
-            >/dev/null 2>&1 <<< "$response"; then
-            echo "::error::The sales portal did not report a healthy database."
+          if [[ "$status" != 204 ]]; then
+            echo "::error::The sales portal database ping returned HTTP $status."
             exit 1
           fi
