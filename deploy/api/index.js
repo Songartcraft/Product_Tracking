@@ -65,6 +65,16 @@ module.exports = async (req, res) => {
 
   try {
     /* ---------- public ---------- */
+    if (a === 'db-ping' && m === 'GET' && parts.length === 1) {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        // Read one settings row with a fixed-size result and no sale or photo data.
+        await rpc5('get_claim_settings');
+        return res.status(204).end();
+      } catch {
+        return res.status(503).end();
+      }
+    }
     if (a === 'health') {
       const makers = await rpc('list_makers');
       return res.status(200).json({ ok: true, db: true, makers: (makers || []).length, r2: R2.isEnabled() });

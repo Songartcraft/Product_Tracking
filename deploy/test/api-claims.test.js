@@ -47,7 +47,9 @@ async function callApi(cookie, method, path, requestBody) {
     payload: undefined,
     status(code) { this.statusCode = code; return this; },
     json(value) { this.payload = value; return this; },
-    setHeader() {},
+    headers: {},
+    setHeader(name, value) { this.headers[name] = value; },
+    end() { return this; },
   };
   await handler(req, res);
   return res;
@@ -89,6 +91,25 @@ test.beforeEach(() => {
     list_admins: [],
   };
   installFetch();
+});
+
+test('database ping performs one small read and returns an uncached empty response', async () => {
+  const response = await callApi('', 'GET', 'db-ping');
+
+  assert.equal(response.statusCode, 204);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  assert.equal(response.payload, undefined);
+  assert.deepEqual(requests.map(({ payload }) => payload.p_action), ['get_claim_settings']);
+});
+
+test('database ping fails without retrying or returning upstream errors', async () => {
+  rpcFailures.get_claim_settings = { status: 503, body: { message: 'Database unavailable' } };
+  const response = await callApi('', 'GET', 'db-ping');
+
+  assert.equal(response.statusCode, 503);
+  assert.equal(response.headers['Cache-Control'], 'no-store');
+  assert.equal(response.payload, undefined);
+  assert.equal(requests.length, 1);
 });
 
 test('claim creation requires a signed-in staff member', async () => {

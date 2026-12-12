@@ -5,10 +5,16 @@ The Vercel project is `song-art-craft-product-tracking`, built from `main`
 with `deploy/` as its root. Supabase Product_Tracking stores staff accounts
 and sale records.
 
-The GitHub Actions production health workflow checks the live
-`/api/health` endpoint hourly and supports manual runs. A passing result
-requires a successful response with both `ok` and `db` set to true. The public
-sign-in and admin pages can load during a database outage.
+The GitHub Actions production health workflow sends one uncached request to
+`/api/db-ping` every hour at minute 17, and supports manual runs. The endpoint
+reads one settings row from Supabase and returns an empty HTTP 204 on success
+or an empty HTTP 503 when the read fails. It does not fetch sales, photos, or
+staff records and makes no writes. Supabase counts real database reads as
+activity, but the Free plan does not guarantee continuous availability.
+
+Use `/api/health` for an on-demand check with database and photo-storage
+configuration details. The public sign-in and admin pages can load during a
+database outage.
 
 If the check fails, look at Product_Tracking in the Supabase dashboard and
 check Vercel function logs. If Supabase paused the project, resume the
